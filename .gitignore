@@ -1,0 +1,9 @@
+# 編譯產物與執行檔
+dms_app
+run_benchmark
+*.o
+*.so
+*.exe
+build/
+.vscode/
+.DS_Store
