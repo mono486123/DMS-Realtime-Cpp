@@ -1,82 +1,71 @@
+# 駕駛眼睛狀態偵測 (DMS)
 
-# 🚗 實時駕駛疲勞監控系統 (DMS) - C++ / ONNX Runtime 部署
-
-本專案為一套輕量化、低延遲的 C++ 駕駛疲勞監控系統（Driver Monitoring System），結合 OpenCV YuNet 人臉偵測與 ONNX Runtime 推論引擎，實現高幀率實時眼部開/閉狀態辨識與疲勞警示。
+用鏡頭即時判斷駕駛的眼睛是開還是閉，作為疲勞偵測的第一步。以 C++17、OpenCV 和 ONNX Runtime 執行。
 
 ![Language](https://img.shields.io/badge/Language-C%2B%2B17-blue)
 ![Framework](https://img.shields.io/badge/Framework-ONNX%20Runtime%20%7C%20OpenCV-green)
-![Performance](https://img.shields.io/badge/Inference-%3C1.0ms%20per%20frame-brightgreen)
 
-```
-
----
-
-## 💡 核心技術亮點
-
-* **YuNet 人臉與特徵點定位**：快速且穩健的人臉偵測，自動擷取 5 點人臉關鍵特徵點進行動態對齊。
-* **動態眼部 ROI 裁切**：根據特徵點自動擷取與標準化眼部區域（$64 \times 64$），進行連續開/閉眼判定。
-* **< 1.0ms 毫秒級實時推論**：基於 C++ 與 ONNX Runtime 推論引擎，單格畫面推論延遲 $< 1.0\text{ms}$，達 60+ FPS 極致流暢度。
-* **多種模型優化架構支援**：包含 FP32 基準模型、L1 剪枝 (Pruned) 模型與 INT8 靜態量化 (Static Quantized) 模型。
-* **EMA 雜訊平滑與疲勞狀態機**：導入指數移動平均（EMA）演算法過濾跳針雜訊，並結合狀態機實現連續閉眼警報觸發（> 1.0 秒）。
-
----
-
-## 🏗️ 系統架構圖
+## 流程
 
 ```text
-[ 攝影機畫面輸入 ] ──> [ YuNet 人臉與特徵點偵測 ] ──> [ 動態裁切眼部 ROI (64x64) ]
-                                                                      │
-[ 觸發疲勞警報標籤 ] <── [ EMA 平滑與狀態機邏輯 ] <── [ ONNX Runtime 眼睛分類器 ]
-
+攝影機畫面 → YuNet 找臉和眼睛位置 → 裁下右眼 → 灰階 64×64 → 分類模型 → 畫面顯示開眼或閉眼
 ```
 
----
+- 閉眼機率超過 50% 顯示 `Eye Closed!`，否則顯示 `Eye Open`。
+- 畫面上會顯示最近 100 張的平均處理時間和 FPS。
 
-## 📁 專案目錄結構
+## 目前還沒做到
+
+- 每張畫面各自判斷，還沒有平滑處理，也沒有「連續閉眼幾秒就警報」。
+- 只看右眼。
+- 還沒有整理準確率和速度的實測數字。
+
+## 模型
+
+| 檔案 | 說明 | 大小 |
+|---|---|---|
+| `models/eye_model.onnx` | 原始版本 (FP32) | 2,195 KB |
+| `models/eye_model_pruned.onnx` | 剪枝版本，檔案大小幾乎不變 | 2,195 KB |
+| `models/eye_model_static_quant.onnx` | 剪枝加 INT8 量化，主程式使用這個 | 560 KB |
+| `models/face_detection_yunet_2022mar.onnx` | YuNet 人臉偵測，主程式使用這個 | 345 KB |
+
+## 檔案
 
 ```text
-.
-├── models/
-│   ├── face_detection_yunet_2023mar.onnx   # YuNet 人臉偵測模型
-│   ├── eye_model.onnx                      # FP32 開/閉眼分類模型
-│   ├── eye_model_pruned.onnx               # L1 剪枝優化模型
-│   └── eye_model_static_quant.onnx        # INT8 靜態量化模型
-├── src/
-│   ├── main.cpp                            # 實時推論主程式
-│   ├── DMSPipeline.hpp                     # 核心 Pipeline 與狀態機邏輯
-│   └── benchmark.cpp                       # 效能與延遲 Benchmark 測試程式
-├── run_benchmark                           # 自動化 Benchmark 測試腳本
-└── README.md
-
+models/                 模型
+src/main.cpp            主程式
+src/DMSPipeline.hpp     找臉、裁眼睛、分類、畫面顯示
+src/benchmark.cpp       比較三個眼睛模型的大小和推論時間
 ```
 
----
+## 編譯與執行
 
-## 🛠️ 環境需求與編譯執行指南
+需要 C++17 編譯器、OpenCV 4.x、ONNX Runtime C++ SDK。以下以 Linux 和 ONNX Runtime 1.18.0 為例。
 
-### 環境依賴 (Dependencies)
-
-* C++17 開發環境 (`g++` 或 `clang++`)
-* OpenCV 4.x
-* ONNX Runtime C++ SDK (`v1.18+`)
-
-### 編譯與執行步驟
+先把 `src/DMSPipeline.hpp` 裡的 `streamUrl` 改成自己的攝影機網址，再執行：
 
 ```bash
-# 複製專案庫
-git clone [https://github.com/mono486123/DMS-Realtime-Cpp.git](https://github.com/mono486123/DMS-Realtime-Cpp.git)
+git clone https://github.com/mono486123/DMS-Realtime-Cpp.git
 cd DMS-Realtime-Cpp
 
-# 使用 g++ 編譯 C++ Pipeline (連結 OpenCV 與 ONNX Runtime)
-g++ -O2 src/main.cpp -o dms_app \
-    `pkg-config --cflags --libs opencv4` \
-    -I$HOME/onnxruntime-linux-x64-1.18.0/include \
-    -L$HOME/onnxruntime-linux-x64-1.18.0/lib -lonnxruntime \
-    -Wl,-rpath,$HOME/onnxruntime-linux-x64-1.18.0/lib \
-    -lpthread
+export ORT=$HOME/onnxruntime-linux-x64-1.18.0
 
-# 執行實時監控程式
+g++ -std=c++17 -O2 src/main.cpp -o dms_app \
+    $(pkg-config --cflags --libs opencv4) \
+    -I$ORT/include -L$ORT/lib -lonnxruntime \
+    -Wl,-rpath,$ORT/lib -lpthread
+
 ./dms_app
-
 ```
 
+按 `Esc` 或 `Q` 結束。
+
+比較三個模型的速度：
+
+```bash
+g++ -std=c++17 -O2 src/benchmark.cpp -o benchmark \
+    -I$ORT/include -L$ORT/lib -lonnxruntime \
+    -Wl,-rpath,$ORT/lib -lpthread
+
+./benchmark
+```
